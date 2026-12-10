@@ -130,12 +130,12 @@
     }
     return false;
   }
-  function setWrong(word, toWrong) {
-    var w = getWord(word);
-    if (!w) return false;
-    w.wrong = toWrong;
-    if (!toWrong) w.correctStreak = 0;
-    w.updatedAt = Date.now();
+  // 移出某一项的错题本（单词、词组通用）
+  function setWrongItem(item, toWrong) {
+    if (!item) return false;
+    item.wrong = toWrong;
+    if (!toWrong) item.correctStreak = 0;
+    item.updatedAt = Date.now();
     saveStore();
     return true;
   }
@@ -158,6 +158,7 @@
       date: fmtDate(ts),
       addedAt: ts,
       source: source,
+      wrong: false, correctStreak: 0, wrongCount: 0, rightCount: 0,
       updatedAt: ts
     });
     saveStore();
@@ -422,56 +423,63 @@
     });
   }
 
-  // 记录一次作答：更新统计与错题本状态
-  function recordResult(word, correct) {
-    var w = getWord(word);
-    if (!w) return;
+  // 记录一次作答：更新统计与错题本状态（单词与词组共用）
+  function recordResult(item, correct) {
+    if (!item) return;
     if (correct) {
-      w.rightCount++;
-      if (w.wrong) {
-        w.correctStreak++;
-        if (w.correctStreak >= WRONG_REMOVE_THRESHOLD) {
-          w.wrong = false;
-          w.correctStreak = 0;
+      item.rightCount = (item.rightCount || 0) + 1;
+      if (item.wrong) {
+        item.correctStreak = (item.correctStreak || 0) + 1;
+        if (item.correctStreak >= WRONG_REMOVE_THRESHOLD) {
+          item.wrong = false;
+          item.correctStreak = 0;
         }
       }
     } else {
-      w.wrongCount++;
-      w.wrong = true;
-      w.correctStreak = 0;
+      item.wrongCount = (item.wrongCount || 0) + 1;
+      item.wrong = true;
+      item.correctStreak = 0;
     }
-    w.updatedAt = Date.now();
+    item.updatedAt = Date.now();
     saveStore();
   }
 
-  /* ===== 默写流程 ===== */
-  function quizCandidates(scope) {
+  /* ===== 默写流程（单词 / 词组共用） ===== */
+  // kind: 'word' 单词 | 'phrase' 词组
+  function quizSource(kind) { return kind === 'phrase' ? store.phrases : store.words; }
+  function quizKindLabel(kind) { return kind === 'phrase' ? '词组' : '单词'; }
+  // 题目的英文原文（单词用 word，词组用 phrase）
+  function quizText(item) { return item.word || item.phrase; }
+
+  function quizCandidates(kind, scope) {
+    var src = quizSource(kind);
     if (scope === 'wrongbook') {
-      var wl = store.words.filter(function (w) { return w.wrong; });
+      var wl = src.filter(function (it) { return it.wrong; });
       return wl.length ? shuffle(wl) : null; // null 表示错题本为空
     }
-    var list = store.words.slice();
-    if (scope === '3days') list = list.filter(function (w) { return withinDays(w.addedAt, 3); });
-    if (scope === '7days') list = list.filter(function (w) { return withinDays(w.addedAt, 7); });
+    var list = src.slice();
+    if (scope === '3days') list = list.filter(function (it) { return withinDays(it.addedAt, 3); });
+    if (scope === '7days') list = list.filter(function (it) { return withinDays(it.addedAt, 7); });
     if (scope === 'random') list = shuffle(list).slice(0, store.settings.randomCount || 10);
     return list.length ? shuffle(list) : [];
   }
 
-  function startQuiz() {
-    var scope = $('quiz-scope').value;
+  function startQuiz(kind) {
+    kind = kind === 'phrase' ? 'phrase' : 'word';
+    var scope = kind === 'phrase' ? $('quiz-phrase-scope').value : $('quiz-scope').value;
     var mode = $('quiz-mode').value;
     var msg = $('quiz-message');
-    if (scope === 'wrongbook' && !store.words.some(function (w) { return w.wrong; })) {
+    if (scope === 'wrongbook' && !quizSource(kind).some(function (it) { return it.wrong; })) {
       msg.textContent = '无错题';
       return;
     }
-    var list = quizCandidates(scope);
+    var list = quizCandidates(kind, scope);
     if (!list || !list.length) {
-      msg.textContent = '当前范围内没有单词。';
+      msg.textContent = '当前范围内没有' + quizKindLabel(kind) + '。';
       return;
     }
     msg.textContent = '';
-    quiz = { list: list, idx: 0, mode: mode, results: [] };
+    quiz = { kind: kind, list: list, idx: 0, mode: mode, results: [] };
     $('quiz-setup').style.display = 'none';
     $('quiz-summary').style.display = 'none';
     $('quiz-area').style.display = 'block';
@@ -480,23 +488,25 @@
 
   function renderQuestion() {
     if (!quiz || quiz.idx >= quiz.list.length) { showQuizSummary(); return; }
-    var w = quiz.list[quiz.idx];
+    var item = quiz.list[quiz.idx];
+    var text = quizText(item);
+    var label = quizKindLabel(quiz.kind);
     $('quiz-progress').textContent = '第 ' + (quiz.idx + 1) + ' / ' + quiz.list.length + ' 题';
     $('quiz-input').value = '';
     $('quiz-result').style.display = 'none';
     $('quiz-next').style.display = 'none';
     if (quiz.mode === 'c2e') {
-      // 英译汉：只显示英文单词（不泄露释义）
+      // 英译汉：只显示英文（不泄露释义）
       $('quiz-prompt').innerHTML =
-        '<strong class="quiz-word">' + esc(w.word) + '</strong>' +
+        '<strong class="quiz-word">' + esc(text) + '</strong>' +
         ' <button type="button" id="btn-speak">发音</button>';
-      $('btn-speak').onclick = function () { speak(w.word); };
-      $('quiz-input').placeholder = '请输入该单词的中文意思';
+      $('btn-speak').onclick = function () { speak(text); };
+      $('quiz-input').placeholder = '请输入该' + label + '的中文意思';
     } else {
-      // 汉译英：显示中文释义，用户写英文单词
-      var text = w.defs.map(function (d) { return esc(d.pos) + ' ' + esc(d.meaning); }).join('<br>');
-      $('quiz-prompt').innerHTML = '<div class="quiz-defs">' + text + '</div>';
-      $('quiz-input').placeholder = '请输入对应的英文单词';
+      // 汉译英：显示中文释义，用户写英文
+      var defsHtml = item.defs.map(function (d) { return esc(d.pos) + ' ' + esc(d.meaning); }).join('<br>');
+      $('quiz-prompt').innerHTML = '<div class="quiz-defs">' + defsHtml + '</div>';
+      $('quiz-input').placeholder = '请输入对应的英文' + label;
     }
   }
 
@@ -504,22 +514,24 @@
     if (!quiz || quiz.idx >= quiz.list.length) return;
     // 本题已提交过（结果面板显示中）时忽略，防止回车重复提交导致成绩翻倍
     if ($('quiz-result').style.display === 'block') return;
-    var w = quiz.list[quiz.idx];
+    var item = quiz.list[quiz.idx];
+    var answerText = quizText(item);
+    var label = quizKindLabel(quiz.kind);
     var val = $('quiz-input').value.trim();
     if (!val) { alert('请输入答案'); return; }
     $('quiz-submit').disabled = true;
 
     var finish = function (res) {
-      recordResult(w.word, res.correct);
-      quiz.results.push({ word: w.word, correct: res.correct, userAnswer: val, missing: res.missing, comment: res.comment });
-      var defsHtml = w.defs.map(function (d) { return esc(d.pos) + ' ' + esc(d.meaning); }).join('<br>');
+      recordResult(item, res.correct);
+      quiz.results.push({ text: answerText, correct: res.correct, userAnswer: val, missing: res.missing, comment: res.comment });
+      var defsHtml = item.defs.map(function (d) { return esc(d.pos) + ' ' + esc(d.meaning); }).join('<br>');
       var html = '<p class="' + (res.correct ? 'ok' : 'bad') + '"><strong>' + (res.correct ? '✓ 答对了' : '✗ 答错了') + '</strong></p>' +
         (res.comment ? '<p>' + esc(res.comment) + '</p>' : '') +
         '<p>标准答案：<br>' + defsHtml + '</p>';
       if (res.missing && res.missing.length) {
         html += '<p>漏写释义：</p><ul>' + res.missing.map(function (m) { return '<li>' + esc(m) + '</li>'; }).join('') + '</ul>';
       }
-      if (!res.correct) html += '<p style="color:#c00">该词已自动加入错题本。</p>';
+      if (!res.correct) html += '<p style="color:#c00">该' + label + '已自动加入错题本。</p>';
       $('quiz-result').innerHTML = html;
       $('quiz-result').style.display = 'block';
       $('quiz-next').style.display = 'inline-block';
@@ -527,13 +539,16 @@
     };
 
     if (quiz.mode === 'e2c') {
-      // 汉译英：直接匹配（忽略大小写与首尾空格）
-      var correct = val.toLowerCase() === w.word.toLowerCase();
-      finish({ correct: correct, comment: correct ? '拼写正确' : '正确拼写：' + w.word, missing: [] });
+      // 汉译英：直接匹配（忽略大小写、首尾与多余空格）
+      var correct = normalizeEn(val) === normalizeEn(answerText);
+      finish({ correct: correct, comment: correct ? '拼写正确' : '正确拼写：' + answerText, missing: [] });
     } else {
-      judge(w.word, w.defs, val).then(finish);
+      judge(answerText, item.defs, val).then(finish);
     }
   }
+
+  // 英文答案归一化：小写、合并空白
+  function normalizeEn(s) { return String(s).toLowerCase().replace(/\s+/g, ' ').trim(); }
 
   function onQuizNext() {
     quiz.idx++;
@@ -556,14 +571,15 @@
     $('quiz-summary').style.display = 'block';
     var total = quiz.results.length;
     var right = quiz.results.filter(function (r) { return r.correct; }).length;
+    var label = quizKindLabel(quiz.kind);
     var html = '<p>共 ' + total + ' 题，答对 ' + right + ' 题，答错 ' + (total - right) + ' 题</p>';
     var wrongs = quiz.results.filter(function (r) { return !r.correct; });
     if (wrongs.length) {
-      html += '<h3>错误清单</h3><table><thead><tr><th>单词</th><th>你的答案</th><th>标准答案</th></tr></thead><tbody>';
+      html += '<h3>错误清单</h3><table><thead><tr><th>' + label + '</th><th>你的答案</th><th>标准答案</th></tr></thead><tbody>';
       wrongs.forEach(function (r) {
-        var w = getWord(r.word);
-        var defs = w ? w.defs.map(function (d) { return esc(d.pos) + ' ' + esc(d.meaning); }).join('<br>') : '-';
-        html += '<tr><td><strong>' + esc(r.word) + '</strong></td><td>' + esc(r.userAnswer) + '</td><td>' + defs + '</td></tr>';
+        var item = quiz.kind === 'phrase' ? getPhrase(r.text) : getWord(r.text);
+        var defs = item ? item.defs.map(function (d) { return esc(d.pos) + ' ' + esc(d.meaning); }).join('<br>') : '-';
+        html += '<tr><td><strong>' + esc(r.text) + '</strong></td><td>' + esc(r.userAnswer) + '</td><td>' + defs + '</td></tr>';
       });
       html += '</tbody></table>';
     } else {
@@ -821,8 +837,8 @@
       if (!btn) return;
       var w = btn.dataset.word;
       if (btn.dataset.action === 'del' && confirm('确认删除 ' + w + ' ?')) { removeWord(w); renderBook(); }
-      if (btn.dataset.action === 'wrong') { setWrong(w, true); renderBook(); }
-      if (btn.dataset.action === 'unwrong') { setWrong(w, false); renderBook(); }
+      if (btn.dataset.action === 'wrong') { setWrongItem(getWord(w), true); renderBook(); }
+      if (btn.dataset.action === 'unwrong') { setWrongItem(getWord(w), false); renderBook(); }
       if (btn.dataset.action === 'speak') { speak(w); }
     };
   }
@@ -864,27 +880,39 @@
     };
   }
 
-  // --- 错题本 ---
+  // --- 错题本（单词 / 词组 两个页签） ---
+  var wrongTab = 'word';
+
   function renderWrong() {
+    var tabs = $('wrong-tabs').querySelectorAll('button');
+    for (var t = 0; t < tabs.length; t++) {
+      tabs[t].className = tabs[t].dataset.kind === wrongTab ? 'active' : '';
+    }
     var container = $('wrong-list');
-    var list = store.words.filter(function (w) { return w.wrong; });
+    var isPhrase = wrongTab === 'phrase';
+    var list = quizSource(wrongTab).filter(function (it) { return it.wrong; });
     if (!list.length) { container.innerHTML = '<p>无错题</p>'; return; }
-    var html = '<table><thead><tr><th>单词</th><th>词性 + 释义</th><th>累计答对</th><th>历史 错/对</th><th>操作</th></tr></thead><tbody>';
-    list.forEach(function (w) {
-      var defs = w.defs.map(function (d) { return esc(d.pos) + ' ' + esc(d.meaning); }).join('<br>');
+    var label = quizKindLabel(wrongTab);
+    var html = '<table><thead><tr><th>' + label + '</th><th>词性 + 释义</th><th>累计答对</th><th>历史 错/对</th><th>操作</th></tr></thead><tbody>';
+    list.forEach(function (it) {
+      var text = quizText(it);
+      var defs = it.defs.map(function (d) { return esc(d.pos) + ' ' + esc(d.meaning); }).join('<br>');
       html += '<tr>' +
-        '<td><strong>' + esc(w.word) + '</strong></td>' +
+        '<td><strong>' + esc(text) + '</strong></td>' +
         '<td>' + defs + '</td>' +
-        '<td>' + w.correctStreak + ' / ' + WRONG_REMOVE_THRESHOLD + '</td>' +
-        '<td>' + w.wrongCount + ' / ' + w.rightCount + '</td>' +
-        '<td><button type="button" data-word="' + esc(w.word) + '">移出错题本</button></td>' +
+        '<td>' + (it.correctStreak || 0) + ' / ' + WRONG_REMOVE_THRESHOLD + '</td>' +
+        '<td>' + (it.wrongCount || 0) + ' / ' + (it.rightCount || 0) + '</td>' +
+        '<td><button type="button" data-key="' + esc(text) + '">移出错题本</button></td>' +
         '</tr>';
     });
     html += '</tbody></table>';
     container.innerHTML = html;
     container.onclick = function (e) {
       var btn = e.target.closest('button');
-      if (btn && btn.dataset.word) { setWrong(btn.dataset.word, false); renderWrong(); }
+      if (!btn || !btn.dataset.key) return;
+      var item = isPhrase ? getPhrase(btn.dataset.key) : getWord(btn.dataset.key);
+      setWrongItem(item, false);
+      renderWrong();
     };
   }
 
@@ -1180,7 +1208,8 @@
     $('book-search').addEventListener('input', renderBook);
 
     // 默写
-    $('btn-start-quiz').onclick = startQuiz;
+    $('btn-start-quiz').onclick = function () { startQuiz('word'); };
+    $('btn-start-quiz-phrase').onclick = function () { startQuiz('phrase'); };
     $('quiz-submit').onclick = onQuizSubmit;
     // 回车：未提交=提交答案；已出结果=进入下一题
     $('quiz-input').addEventListener('keypress', function (e) {
@@ -1192,8 +1221,17 @@
     $('quiz-exit').onclick = exitQuiz;
     $('btn-quiz-wrong').onclick = function () {
       showView('view-quiz');
-      $('quiz-scope').value = 'wrongbook';
-      startQuiz();
+      if (wrongTab === 'phrase') $('quiz-phrase-scope').value = 'wrongbook';
+      else $('quiz-scope').value = 'wrongbook';
+      startQuiz(wrongTab);
+    };
+
+    // 错题本页签：单词 / 词组
+    $('wrong-tabs').onclick = function (e) {
+      var btn = e.target.closest('button');
+      if (!btn || !btn.dataset.kind) return;
+      wrongTab = btn.dataset.kind;
+      renderWrong();
     };
 
     // 设置

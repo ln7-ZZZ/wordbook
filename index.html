@@ -90,15 +90,27 @@
     <section id="view-quiz" class="view" style="display:none">
       <h2>默写</h2>
       <div id="quiz-setup">
-        <div class="form-group">
-          <label>默写范围</label>
-          <select id="quiz-scope">
-            <option value="all">全部单词</option>
-            <option value="3days">近三天</option>
-            <option value="7days">近七天</option>
-            <option value="random">随机抽默</option>
-            <option value="wrongbook">错题本</option>
-          </select>
+        <div class="scope-grid">
+          <div class="form-group">
+            <label>默写范围</label>
+            <select id="quiz-scope">
+              <option value="all">全部单词</option>
+              <option value="3days">近三天</option>
+              <option value="7days">近七天</option>
+              <option value="random">随机抽默</option>
+              <option value="wrongbook">错题本</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>默写范围</label>
+            <select id="quiz-phrase-scope">
+              <option value="all">全部词组</option>
+              <option value="3days">近三天</option>
+              <option value="7days">近七天</option>
+              <option value="random">随机抽默</option>
+              <option value="wrongbook">错题本</option>
+            </select>
+          </div>
         </div>
         <div class="form-group">
           <label>方向</label>
@@ -107,7 +119,10 @@
             <option value="e2c">汉译英（给中文写英文）</option>
           </select>
         </div>
-        <button id="btn-start-quiz">开始默写</button>
+        <div class="row">
+          <button id="btn-start-quiz">开始默写单词</button>
+          <button id="btn-start-quiz-phrase">开始默写词组</button>
+        </div>
         <p id="quiz-message" style="color:#c00"></p>
       </div>
 
@@ -130,7 +145,13 @@
 
     <!-- 错题本视图 -->
     <section id="view-wrong" class="view" style="display:none">
-      <h2>错题本</h2>
+      <div class="title-row">
+        <h2>错题本</h2>
+        <div class="seg" id="wrong-tabs">
+          <button type="button" data-kind="word" class="active">单词</button>
+          <button type="button" data-kind="phrase">词组</button>
+        </div>
+      </div>
       <div id="wrong-list"></div>
       <button id="btn-quiz-wrong">开始默写错题本</button>
     </section>

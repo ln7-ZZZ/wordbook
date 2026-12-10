@@ -104,18 +104,44 @@ button:hover { border-color: var(--blue); color: var(--blue); background: var(--
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* 主要操作按钮：实心蓝 */
-#btn-query, #btn-start-quiz, #quiz-submit, #btn-confirm-add,
+#btn-query, #btn-start-quiz, #btn-start-quiz-phrase, #quiz-submit, #btn-confirm-add,
 #btn-manual-add, #btn-save-settings, #btn-quiz-wrong {
   background: var(--blue);
   border-color: var(--blue);
   color: #fff;
   font-weight: 600;
 }
-#btn-query:hover, #btn-start-quiz:hover, #quiz-submit:hover, #btn-confirm-add:hover,
-#btn-manual-add:hover, #btn-save-settings:hover, #btn-quiz-wrong:hover {
+#btn-query:hover, #btn-start-quiz:hover, #btn-start-quiz-phrase:hover, #quiz-submit:hover,
+#btn-confirm-add:hover, #btn-manual-add:hover, #btn-save-settings:hover, #btn-quiz-wrong:hover {
   background: var(--blue-deep);
   color: #fff;
 }
+
+/* 双列范围选择（单词 / 词组） */
+.scope-grid { display: flex; gap: 20px; flex-wrap: wrap; }
+
+/* 标题行 + 分段切换按钮 */
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.title-row h2 { flex: 1; margin-bottom: 6px; }
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--blue-border);
+  border-radius: 999px;
+  overflow: hidden;
+  background: #fff;
+  margin-bottom: 6px;
+}
+.seg button {
+  border: none;
+  border-radius: 0;
+  padding: 5px 18px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.seg button + button { border-left: 1px solid var(--blue-border); }
+.seg button.active { background: var(--blue); color: #fff; font-weight: 600; }
+.seg button.active:hover { background: var(--blue); color: #fff; }
 
 /* ===== 表格 ===== */
 table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
