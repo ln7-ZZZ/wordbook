@@ -51,9 +51,47 @@
     }
     return a;
   }
+  /* ===== 轻量提示与分页 ===== */
+  var PAGE_SIZE = 15;      // 单词本/词组本每页条数
+  var TOAST_MS = 1000;     // 提示停留时长
+  var toastTimer = null;
+
+  // 底部小提示：自动淡出、不拦截点击与焦点
+  function showToast(text) {
+    var el = $('toast');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove('show');
+      toastTimer = null;
+    }, TOAST_MS);
+  }
+
+  // 分页按钮：‹ 1 2 3 … n ›
+  function pagerHtml(current, totalPages, kind) {
+    if (totalPages <= 1) return '';
+    var pages = [];
+    for (var i = 1; i <= totalPages; i++) {
+      if (totalPages <= 9 || i === 1 || i === totalPages || Math.abs(i - current) <= 1) pages.push(i);
+      else if (pages[pages.length - 1] !== '...') pages.push('...');
+    }
+    var html = '<div class="pager" data-pager="' + kind + '">';
+    html += '<button type="button" data-page="' + (current - 1) + '"' + (current <= 1 ? ' disabled' : '') + ' aria-label="上一页">‹</button>';
+    pages.forEach(function (p) {
+      if (p === '...') html += '<span class="pager-gap">…</span>';
+      else html += '<button type="button" data-page="' + p + '"' + (p === current ? ' class="active"' : '') + '>' + p + '</button>';
+    });
+    html += '<button type="button" data-page="' + (current + 1) + '"' + (current >= totalPages ? ' disabled' : '') + ' aria-label="下一页">›</button>';
+    return html + '</div>';
+  }
+
+  function pageCount(total) { return Math.max(1, Math.ceil(total / PAGE_SIZE)); }
+  function clampPage(page, total) { return Math.min(pageCount(total), Math.max(1, page)); }
+
   function speak(text) {
-    if (!window.speechSynthesis) return;
-    var u = new SpeechSynthesisUtterance(text);
+    if (!window.speechSynthesis) return;    var u = new SpeechSynthesisUtterance(text);
     u.lang = 'en-US'; u.rate = 0.9;
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
@@ -116,6 +154,7 @@
       source: source,
       wrong: false, correctStreak: 0, wrongCount: 0, rightCount: 0, updatedAt: ts
     });
+    bookPage = 1; // 新词在第 1 页最前面
     saveStore();
     return true;
   }
@@ -161,6 +200,7 @@
       wrong: false, correctStreak: 0, wrongCount: 0, rightCount: 0,
       updatedAt: ts
     });
+    phrasePage = 1; // 新词组在第 1 页最前面
     saveStore();
     renderPhraseList(); // 词组页与录入同屏，加入后立即刷新列表
     return true;
@@ -662,7 +702,11 @@
     }
     container.innerHTML = html;
     $('btn-confirm-add').onclick = function () {
-      if (addWord(word, defs, source)) { alert('已加入单词本'); clearAddPreview(); }
+      if (addWord(word, defs, source)) {
+        showToast(word + ' 录入成功');
+        clearAddPreview();
+        $('add-input').focus();
+      }
     };
     $('btn-custom-edit').onclick = function () {
       showAddManual(word);
@@ -709,7 +753,11 @@
       if (mean) defs.push({ pos: pos, meaning: mean });
     }
     if (!defs.length) { alert('请至少填写一条释义'); return; }
-    if (addWord(word, defs, '手动录入')) { alert('已加入单词本'); clearAddPreview(); }
+    if (addWord(word, defs, '手动录入')) {
+      showToast(word + ' 录入成功');
+      clearAddPreview();
+      $('add-input').focus();
+    }
   }
 
   // --- 词组录入 ---
@@ -755,7 +803,11 @@
       '<button type="button" id="btn-cancel-phrase">取消</button>';
     container.innerHTML = html;
     $('btn-confirm-phrase').onclick = function () {
-      if (addPhrase(phrase, defs, source)) { alert('已加入词组本'); clearPhraseForm(); }
+      if (addPhrase(phrase, defs, source)) {
+        showToast(phrase + ' 录入成功');
+        clearPhraseForm();
+        $('phrase-input').focus();
+      }
     };
     $('btn-custom-phrase').onclick = function () {
       showPhraseManual(phrase);
@@ -789,28 +841,51 @@
       if (mean) defs.push({ pos: pos, meaning: mean });
     }
     if (!defs.length) { alert('请至少填写一条释义'); return; }
-    if (addPhrase(phrase, defs, '自定义释义')) { alert('已加入词组本'); clearPhraseForm(); }
+    if (addPhrase(phrase, defs, '自定义释义')) {
+      showToast(phrase + ' 录入成功');
+      clearPhraseForm();
+      $('phrase-input').focus();
+    }
   }
 
   // --- 单词本 ---
+  var bookPage = 1;
+
+  // 当前搜索条件下、按加入时间倒序的单词列表
+  function bookFiltered() {
+    var search = ($('book-search').value || '').trim().toLowerCase();
+    return store.words
+      .filter(function (w) { return !search || w.word.indexOf(search) > -1; })
+      .sort(function (a, b) { return (b.addedAt || 0) - (a.addedAt || 0); });
+  }
+
+  function changeBookPage(delta) {
+    var next = clampPage(bookPage + delta, bookFiltered().length);
+    if (next === bookPage) return;
+    bookPage = next;
+    renderBook();
+  }
+
   function renderBook() {
     var container = $('book-list');
+    if (!store.words.length) { container.innerHTML = '<p>单词本为空</p>'; return; }
     var search = ($('book-search').value || '').trim().toLowerCase();
+    var list = bookFiltered();
+    // 顶部统计：总词数；搜索时附匹配数
+    var countHtml = '<p class="book-count">共 <strong>' + store.words.length + '</strong> 个单词' +
+      (search ? '，匹配 <strong>' + list.length + '</strong> 个' : '') + '</p>';
+    if (!list.length) { container.innerHTML = countHtml + '<p>没有匹配的单词</p>'; return; }
+
+    bookPage = clampPage(bookPage, list.length);
+    var start = (bookPage - 1) * PAGE_SIZE;
     var groups = {};
-    store.words.forEach(function (w) {
-      if (search && w.word.indexOf(search) === -1) return;
+    list.slice(start, start + PAGE_SIZE).forEach(function (w) {
       var g = w.date || '未知日期';
       if (!groups[g]) groups[g] = [];
       groups[g].push(w);
     });
     var dates = Object.keys(groups).sort().reverse();
-    // 顶部统计：总词数；搜索时附匹配数
-    var matched = 0;
-    dates.forEach(function (d) { matched += groups[d].length; });
-    var countHtml = '<p class="book-count">共 <strong>' + store.words.length + '</strong> 个单词' +
-      (search ? '，匹配 <strong>' + matched + '</strong> 个' : '') + '</p>';
-    if (!store.words.length) { container.innerHTML = '<p>单词本为空</p>'; return; }
-    if (!dates.length) { container.innerHTML = countHtml + '<p>没有匹配的单词</p>'; return; }
+
     var html = countHtml;
     dates.forEach(function (d) {
       html += '<h3>' + esc(d) + '（' + groups[d].length + ' 词）</h3>';
@@ -831,10 +906,16 @@
       });
       html += '</tbody></table>';
     });
+    html += pagerHtml(bookPage, pageCount(list.length), 'book');
     container.innerHTML = html;
     container.onclick = function (e) {
       var btn = e.target.closest('button');
       if (!btn) return;
+      if (btn.hasAttribute('data-page')) {
+        var target = parseInt(btn.dataset.page, 10);
+        if (!isNaN(target)) { bookPage = clampPage(target, bookFiltered().length); renderBook(); }
+        return;
+      }
       var w = btn.dataset.word;
       if (btn.dataset.action === 'del' && confirm('确认删除 ' + w + ' ?')) { removeWord(w); renderBook(); }
       if (btn.dataset.action === 'wrong') { setWrongItem(getWord(w), true); renderBook(); }
@@ -844,11 +925,27 @@
   }
 
   // --- 词组本 ---
+  var phrasePage = 1;
+
+  function phraseFiltered() {
+    return store.phrases.slice().sort(function (a, b) { return (b.addedAt || 0) - (a.addedAt || 0); });
+  }
+
+  function changePhrasePage(delta) {
+    var next = clampPage(phrasePage + delta, store.phrases.length);
+    if (next === phrasePage) return;
+    phrasePage = next;
+    renderPhraseList();
+  }
+
   function renderPhraseList() {
     var container = $('phrase-list');
     if (!store.phrases.length) { container.innerHTML = '<p>词组本为空</p>'; return; }
+    var list = phraseFiltered();
+    phrasePage = clampPage(phrasePage, list.length);
+    var start = (phrasePage - 1) * PAGE_SIZE;
     var groups = {};
-    store.phrases.forEach(function (p) {
+    list.slice(start, start + PAGE_SIZE).forEach(function (p) {
       var g = p.date || '未知日期';
       if (!groups[g]) groups[g] = [];
       groups[g].push(p);
@@ -871,10 +968,16 @@
       });
       html += '</tbody></table>';
     });
+    html += pagerHtml(phrasePage, pageCount(list.length), 'phrase');
     container.innerHTML = html;
     container.onclick = function (e) {
       var btn = e.target.closest('button');
       if (!btn) return;
+      if (btn.hasAttribute('data-page')) {
+        var target = parseInt(btn.dataset.page, 10);
+        if (!isNaN(target)) { phrasePage = clampPage(target, store.phrases.length); renderPhraseList(); }
+        return;
+      }
       var ph = btn.dataset.phrase;
       if (confirm('确认删除 ' + ph + ' ?')) { removePhrase(ph); renderPhraseList(); }
     };
@@ -1205,7 +1308,26 @@
     $('btn-phrase-manual-add').onclick = onPhraseManualAdd;
 
     // 单词本搜索
-    $('book-search').addEventListener('input', renderBook);
+    $('book-search').addEventListener('input', function () {
+      bookPage = 1;
+      renderBook();
+    });
+
+    // 左右方向键：单词本 / 词组本翻页（在输入框内不拦截）
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      var t = e.target;
+      var tag = t && t.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+      var delta = e.key === 'ArrowRight' ? 1 : -1;
+      if ($('view-book').style.display === 'block') {
+        e.preventDefault();
+        changeBookPage(delta);
+      } else if ($('view-phrase').style.display === 'block') {
+        e.preventDefault();
+        changePhrasePage(delta);
+      }
+    });
 
     // 默写
     $('btn-start-quiz').onclick = function () { startQuiz('word'); };
