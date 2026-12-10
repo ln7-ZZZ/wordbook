@@ -257,3 +257,47 @@ hr { border: none; border-top: 1px solid var(--line); margin: 20px 0; }
 .sync-status.ok { color: var(--green); }
 .sync-status.err { color: var(--red); }
 .sync-status.busy { color: var(--blue); }
+
+/* ===== 轻量提示（toast） ===== */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translate(-50%, 10px);
+  padding: 10px 22px;
+  background: rgba(30, 64, 175, 0.94);
+  color: #fff;
+  font-size: 14px;
+  border-radius: 999px;
+  box-shadow: 0 6px 18px rgba(30, 64, 175, 0.25);
+  opacity: 0;
+  pointer-events: none;        /* 不挡住输入框与点击 */
+  transition: opacity .3s ease, transform .3s ease;
+  z-index: 999;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ===== 分页 ===== */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 18px 0 4px;
+  flex-wrap: wrap;
+}
+.pager button {
+  min-width: 34px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  color: var(--blue-deep);
+  background: #fff;
+}
+.pager button.active {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+  font-weight: 600;
+}
+.pager button:disabled { opacity: 0.4; }
+.pager-gap { color: var(--text-dim); padding: 0 2px; }
